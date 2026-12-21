@@ -2,6 +2,8 @@
 
 **A Windows Phone–style tile home screen for Android.**
 
+[**⬇ Download the latest APK**](https://github.com/Frankmau5/FlatStart/releases/latest)
+
 FlatStart swaps your Android home screen for live tiles you can resize and rearrange, an A–Z app list, and Windows Phone's accent colours and animations.
 
 <p align="center">
@@ -52,7 +54,7 @@ FlatStart swaps your Android home screen for live tiles you can resize and rearr
 
 FlatStart isn't on the Play Store. You install the APK file directly ("sideloading").
 
-1. Copy **`FlatStart-1.0.0.apk`** to your phone. It's in the [`dist/`](dist/) folder.
+1. On your phone, download **`FlatStart-1.0.0.apk`** from the [latest release](https://github.com/Frankmau5/FlatStart/releases/latest).
 2. Tap the file. If Android asks, allow your browser or Files app to **install unknown apps**.
 3. Press **Home** and choose **FlatStart → Always**.
 4. Follow the **welcome** screen. Every step is optional.
@@ -145,7 +147,7 @@ Keep a backup of both files. Updates must be signed with the same key, or people
 ### Releasing a new version
 1. In `app/build.gradle.kts`, add 1 to `versionCode` and update `versionName`.
 2. Add an entry to [CHANGELOG.md](CHANGELOG.md).
-3. Run `./gradlew assembleRelease`, then copy the APK into `dist/`.
+3. Run `./gradlew assembleRelease`, copy the APK into `dist/`, and publish a GitHub release with it attached.
 
 ### Project layout
 ```
