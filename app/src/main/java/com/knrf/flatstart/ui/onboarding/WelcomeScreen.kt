@@ -47,6 +47,7 @@ import com.knrf.flatstart.ui.FlatButton
 import com.knrf.flatstart.ui.flatClickable
 import com.knrf.flatstart.ui.settings.isDefaultHome
 import com.knrf.flatstart.ui.settings.openNotificationAccess
+import com.knrf.flatstart.ui.settings.rememberSmartPermissionLauncher
 import com.knrf.flatstart.ui.settings.requestDefaultHome
 import com.knrf.flatstart.ui.theme.Flat
 import com.knrf.flatstart.ui.theme.SemiLight
@@ -67,8 +68,8 @@ fun WelcomeScreen(onDone: () -> Unit) {
         photos = PhotoRepository.hasPermission(ctx)
     }
     val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { isHome = isDefaultHome(ctx) }
-    val calendarPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { calendar = it }
-    val photoPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { photos = it }
+    val requestCalendar = rememberSmartPermissionLauncher(CalendarRepository.permission) { calendar = it }
+    val requestPhotos = rememberSmartPermissionLauncher(PhotoRepository.permission) { photos = it }
 
     BackHandler(onBack = onDone)
 
@@ -104,12 +105,12 @@ fun WelcomeScreen(onDone: () -> Unit) {
             title = "Calendar tile",
             body = "Show your next event on the calendar tile.",
             done = calendar, action = "allow calendar", tag = "stepCalendar",
-        ) { calendarPerm.launch(CalendarRepository.permission) }
+        ) { requestCalendar() }
         Step(
             title = "Photos tile",
             body = "Show a slideshow of your latest pictures.",
             done = photos, action = "allow photos", tag = "stepPhotos",
-        ) { photoPerm.launch(PhotoRepository.permission) }
+        ) { requestPhotos() }
 
         Spacer(Modifier.height(28.dp))
         Box(

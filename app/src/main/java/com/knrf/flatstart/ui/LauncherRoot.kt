@@ -6,12 +6,10 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -38,9 +36,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.knrf.flatstart.LauncherViewModel
+import com.knrf.flatstart.data.LauncherSettings
 import com.knrf.flatstart.data.TileKind
 import com.knrf.flatstart.data.TileSpec
-import com.knrf.flatstart.photos.PhotoRepository
 import com.knrf.flatstart.ui.anim.TurnstileState
 import com.knrf.flatstart.ui.applist.AppListScreen
 import com.knrf.flatstart.ui.onboarding.WelcomeScreen
@@ -55,14 +53,12 @@ private fun Context.startSafely(intent: Intent): Boolean =
     runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
 
 @Composable
-fun LauncherRoot(vm: LauncherViewModel) {
+fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
     val ctx = LocalContext.current
     val c = Flat.colors
-    val settings by vm.settings.collectAsStateWithLifecycle()
     val tiles by vm.tiles.collectAsStateWithLifecycle()
     val apps by vm.apps.collectAsStateWithLifecycle()
     val appMap by vm.appMap.collectAsStateWithLifecycle()
-    val badges by vm.badges.collectAsStateWithLifecycle()
     val liveData by vm.liveData.collectAsStateWithLifecycle()
 
     val pager = rememberPagerState { 2 }
@@ -70,20 +66,25 @@ fun LauncherRoot(vm: LauncherViewModel) {
     val edit = remember { StartEditState() }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var listResetTick by remember { mutableIntStateOf(0) }
+    var resumed by remember { mutableStateOf(true) }
+    var resumeTick by remember { mutableIntStateOf(0) }
     val turnstile = remember { TurnstileState() }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val paused = remember { BooleanArray(1) }
 
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { paused[0] = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        paused[0] = true
+        resumed = false
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         paused[0] = false
+        resumed = true
+        resumeTick++
         if (turnstile.isOut) scope.launch { turnstile.into() }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { edit.editingId = null }
-
-    val photoPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     fun launchWithTurnstile(key: Any, action: () -> Boolean) {
         if (turnstile.isAnimating) return
@@ -111,9 +112,8 @@ fun LauncherRoot(vm: LauncherViewModel) {
                 ctx.startSafely(Intent(Intent.ACTION_VIEW, uri)) ||
                     ctx.startSafely(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))
             }
-            TileKind.Photos -> if (!PhotoRepository.hasPermission(ctx)) {
-                photoPerm.launch(PhotoRepository.permission)
-            } else launchWithTurnstile(spec.id) {
+            // Always open Gallery even if the optional slideshow permission wasn't granted.
+            TileKind.Photos -> launchWithTurnstile(spec.id) {
                 ctx.startSafely(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY)) ||
                     ctx.startSafely(Intent(Intent.ACTION_VIEW).setType("image/*"))
             }
@@ -121,13 +121,23 @@ fun LauncherRoot(vm: LauncherViewModel) {
     }
 
     LaunchedEffect(Unit) {
-        vm.homeEvents.collect {
+        vm.homeEvents.collect { alreadyHome ->
             keyboard?.hide(); focus.clearFocus()
-            when {
-                showSettings -> showSettings = false
-                edit.isEditing -> edit.editingId = null
-                pager.currentPage != 0 -> { listResetTick++; pager.animateScrollToPage(0) }
-                else -> startScroll.animateScrollTo(0)
+            if (alreadyHome) {
+                when {
+                    showSettings -> showSettings = false
+                    edit.isEditing -> edit.editingId = null
+                    pager.currentPage != 0 -> { listResetTick++; pager.animateScrollToPage(0) }
+                    else -> startScroll.animateScrollTo(0)
+                }
+            } else {
+                // Returning from another app via Home: land cleanly on Start.
+                showSettings = false
+                edit.editingId = null
+                if (pager.currentPage != 0) {
+                    listResetTick++
+                    pager.scrollToPage(0)
+                }
             }
         }
     }
@@ -158,8 +168,10 @@ fun LauncherRoot(vm: LauncherViewModel) {
             if (page == 0) {
                 tiles?.let { t ->
                     StartScreen(
-                        vm = vm, tiles = t, appMap = appMap, badges = badges, liveData = liveData, settings = settings,
+                        vm = vm, tiles = t, appMap = appMap, liveData = liveData, settings = settings,
                         scroll = startScroll, edit = edit, turnstile = turnstile,
+                        resumed = resumed && !showSettings && settings.onboarded,
+                        resumeTick = resumeTick,
                         onOpenTile = ::openTile,
                         onOpenList = { scope.launch { pager.animateScrollToPage(1) } },
                         onOpenSettings = { showSettings = true },
@@ -169,8 +181,9 @@ fun LauncherRoot(vm: LauncherViewModel) {
                 AppListScreen(
                     vm = vm, apps = apps, tiles = tiles, monochrome = settings.monochrome,
                     turnstile = turnstile, resetTick = listResetTick,
+                    isVisible = pager.currentPage == 1 && !showSettings && settings.onboarded,
                     onLaunch = { app -> launchWithTurnstile(app.key) { vm.repo.launch(app) } },
-                    onOpenSettings = { showSettings = true },
+                    onOpenSettings = { keyboard?.hide(); focus.clearFocus(); showSettings = true },
                     onPinned = {
                         scope.launch {
                             pager.animateScrollToPage(0)

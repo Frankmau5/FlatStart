@@ -65,6 +65,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -101,30 +102,35 @@ fun AppListScreen(
     monochrome: Boolean,
     turnstile: TurnstileState,
     resetTick: Int,
+    isVisible: Boolean,
     onLaunch: (AppInfo) -> Unit,
     onOpenSettings: () -> Unit,
     onPinned: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var jumpOpen by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf<MenuTarget?>(null) }
     val listState = rememberLazyListState()
 
+    LaunchedEffect(isVisible) {
+        if (!isVisible) { jumpOpen = false; menu = null }
+    }
     LaunchedEffect(resetTick) {
         if (resetTick > 0) {
             query = ""; jumpOpen = false; menu = null
-            focus.clearFocus()
+            keyboard?.hide(); focus.clearFocus()
             listState.scrollToItem(0)
         }
     }
-    BackHandler(enabled = jumpOpen || menu != null || query.isNotEmpty()) {
+    BackHandler(enabled = isVisible && (jumpOpen || menu != null || query.isNotEmpty())) {
         when {
             menu != null -> menu = null
             jumpOpen -> jumpOpen = false
-            else -> { query = ""; focus.clearFocus() }
+            else -> { query = ""; keyboard?.hide(); focus.clearFocus() }
         }
     }
 
@@ -161,12 +167,20 @@ fun AppListScreen(
                             LetterHeader(s.letter, turnstile) { focus.clearFocus(); jumpOpen = true }
                         }
                         items(s.items, key = { it.key }) { app ->
-                            AppRow(app, monochrome, turnstile, onClick = { onLaunch(app) }, onLongClick = { y -> menu = MenuTarget(app, y) })
+                            AppRow(
+                                app, monochrome, turnstile,
+                                onClick = { onLaunch(app) },
+                                onLongClick = { y -> keyboard?.hide(); focus.clearFocus(); menu = MenuTarget(app, y) },
+                            )
                         }
                     }
                 } else {
                     items(results, key = { it.key }) { app ->
-                        AppRow(app, monochrome, turnstile, onClick = { focus.clearFocus(); onLaunch(app) }, onLongClick = { y -> menu = MenuTarget(app, y) })
+                        AppRow(
+                            app, monochrome, turnstile,
+                            onClick = { keyboard?.hide(); focus.clearFocus(); onLaunch(app) },
+                            onLongClick = { y -> keyboard?.hide(); focus.clearFocus(); menu = MenuTarget(app, y) },
+                        )
                     }
                     if (results.isEmpty()) item {
                         Text(
@@ -297,7 +311,17 @@ private fun AppRow(app: AppInfo, monochrome: Boolean, turnstile: TurnstileState,
             AppIconImage(icon, 36.dp)
         }
         Spacer(Modifier.width(14.dp))
-        Text(app.label, fontSize = 21.sp, fontWeight = SemiLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            app.label, fontSize = 21.sp, fontWeight = SemiLight, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (app.isWork) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "work", fontSize = 12.sp, color = c.subtle,
+                modifier = Modifier.border(1.dp, c.subtle).padding(horizontal = 5.dp, vertical = 1.dp),
+            )
+        }
     }
 }
 

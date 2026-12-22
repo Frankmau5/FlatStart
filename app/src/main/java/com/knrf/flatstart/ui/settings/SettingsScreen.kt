@@ -27,10 +27,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -77,9 +79,16 @@ fun SettingsScreen(vm: LauncherViewModel, settings: LauncherSettings, onClose: (
         calendarGranted = CalendarRepository.hasPermission(ctx)
         isHome = isDefaultHome(ctx)
     }
-    val photoPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { photosGranted = it }
-    val calendarPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { calendarGranted = it }
+    val requestPhotos = rememberSmartPermissionLauncher(PhotoRepository.permission) { photosGranted = it }
+    val requestCalendar = rememberSmartPermissionLauncher(CalendarRepository.permission) { calendarGranted = it }
     val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { isHome = isDefaultHome(ctx) }
+    var confirmReset by remember { mutableStateOf(false) }
+    LaunchedEffect(confirmReset) {
+        if (confirmReset) {
+            delay(4_000)
+            confirmReset = false
+        }
+    }
 
     BackHandler(onBack = onClose)
 
@@ -159,14 +168,14 @@ fun SettingsScreen(vm: LauncherViewModel, settings: LauncherSettings, onClose: (
             if (photosGranted) "on: the photos tile shows your latest pictures" else "off: allow photo access for a live photos tile",
             fontSize = 15.sp, color = c.subtle, modifier = Modifier.padding(bottom = 8.dp),
         )
-        if (!photosGranted) FlatButton("allow photo access") { photoPerm.launch(PhotoRepository.permission) }
+        if (!photosGranted) FlatButton("allow photo access") { requestPhotos() }
 
         Section("Calendar tile")
         Text(
             if (calendarGranted) "on: the calendar tile flips to show your next event" else "off: allow calendar access to show upcoming events",
             fontSize = 15.sp, color = c.subtle, modifier = Modifier.padding(bottom = 8.dp),
         )
-        if (!calendarGranted) FlatButton("allow calendar access") { calendarPerm.launch(CalendarRepository.permission) }
+        if (!calendarGranted) FlatButton("allow calendar access") { requestCalendar() }
 
         Section("Home app")
         Text(
@@ -176,7 +185,15 @@ fun SettingsScreen(vm: LauncherViewModel, settings: LauncherSettings, onClose: (
         FlatButton(if (isHome) "change home app" else "set as default home app") { requestDefaultHome(ctx, roleRequest) }
 
         Section("Start screen")
-        FlatButton("reset start screen") { vm.resetLayout(); onClose() }
+        FlatButton(if (confirmReset) "tap again to reset" else "reset start screen") {
+            if (confirmReset) {
+                confirmReset = false
+                vm.resetLayout()
+                onClose()
+            } else {
+                confirmReset = true
+            }
+        }
 
         Spacer(Modifier.height(28.dp))
         Text("FlatStart ${appVersion(ctx)} · Selawik font (SIL OFL)", fontSize = 13.sp, color = c.subtle)

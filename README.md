@@ -54,7 +54,7 @@ FlatStart swaps your Android home screen for live tiles you can resize and rearr
 
 FlatStart isn't on the Play Store. You install the APK file directly ("sideloading").
 
-1. On your phone, download **`FlatStart-1.0.0.apk`** from the [latest release](https://github.com/Frankmau5/FlatStart/releases/latest).
+1. On your phone, download **`FlatStart-1.0.1.apk`** from the [latest release](https://github.com/Frankmau5/FlatStart/releases/latest).
 2. Tap the file. If Android asks, allow your browser or Files app to **install unknown apps**.
 3. Press **Home** and choose **FlatStart → Always**.
 4. Follow the **welcome** screen. Every step is optional.

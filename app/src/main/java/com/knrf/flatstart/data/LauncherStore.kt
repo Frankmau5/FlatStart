@@ -1,15 +1,19 @@
 package com.knrf.flatstart.data
 
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 data class LauncherSettings(
     val accent: Long = 0xFF0050EF, // cobalt
@@ -20,7 +24,10 @@ data class LauncherSettings(
     val onboarded: Boolean = false,
 )
 
-private val Context.flatStore by preferencesDataStore(name = "flatstart")
+private val Context.flatStore by preferencesDataStore(
+    name = "flatstart",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 class LauncherStore(context: Context) {
     private val ds = context.applicationContext.flatStore
@@ -35,6 +42,10 @@ class LauncherStore(context: Context) {
         val TILES = stringPreferencesKey("tiles")
     }
 
+    private val safeData: Flow<Preferences> = ds.data.catch { e ->
+        if (e is IOException) emit(emptyPreferences()) else throw e
+    }
+
     private fun read(p: Preferences) = LauncherSettings(
         accent = p[K.ACCENT] ?: LauncherSettings().accent,
         dark = p[K.DARK] ?: true,
@@ -44,23 +55,26 @@ class LauncherStore(context: Context) {
         onboarded = p[K.ONBOARDED] ?: false,
     )
 
-    val settings: Flow<LauncherSettings> = ds.data.map(::read)
+    val settings: Flow<LauncherSettings> = safeData.map(::read)
 
     suspend fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {
-        ds.edit { p ->
-            val n = transform(read(p))
-            p[K.ACCENT] = n.accent
-            p[K.DARK] = n.dark
-            p[K.MORE] = n.moreTiles
-            p[K.MONO] = n.monochrome
-            p[K.PREVIEWS] = n.livePreviews
-            p[K.ONBOARDED] = n.onboarded
+        runCatching {
+            ds.edit { p ->
+                val n = transform(read(p))
+                p[K.ACCENT] = n.accent
+                p[K.DARK] = n.dark
+                p[K.MORE] = n.moreTiles
+                p[K.MONO] = n.monochrome
+                p[K.PREVIEWS] = n.livePreviews
+                p[K.ONBOARDED] = n.onboarded
+            }
         }
     }
 
-    suspend fun loadTiles(): List<TileSpec>? = ds.data.first()[K.TILES]?.let(TileJson::decode)
+    suspend fun loadTiles(): List<TileSpec>? =
+        runCatching { safeData.first()[K.TILES]?.let(TileJson::decode) }.getOrNull()
 
     suspend fun saveTiles(tiles: List<TileSpec>) {
-        ds.edit { it[K.TILES] = TileJson.encode(tiles) }
+        runCatching { ds.edit { it[K.TILES] = TileJson.encode(tiles) } }
     }
 }

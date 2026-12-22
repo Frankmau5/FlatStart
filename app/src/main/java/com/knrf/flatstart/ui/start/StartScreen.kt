@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.zIndex
 import com.knrf.flatstart.LauncherViewModel
 import com.knrf.flatstart.badges.AppLiveData
+import com.knrf.flatstart.badges.BadgeRepository
 import com.knrf.flatstart.data.AppInfo
 import com.knrf.flatstart.data.LauncherSettings
 import com.knrf.flatstart.data.PlacedTile
@@ -68,6 +69,7 @@ import com.knrf.flatstart.ui.anim.turnstile
 import com.knrf.flatstart.ui.start.tiles.TileContent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 class StartEditState {
@@ -87,12 +89,13 @@ fun StartScreen(
     vm: LauncherViewModel,
     tiles: List<TileSpec>,
     appMap: Map<String, AppInfo>,
-    badges: Map<String, Int>,
     liveData: Map<String, AppLiveData>,
     settings: LauncherSettings,
     scroll: ScrollState,
     edit: StartEditState,
     turnstile: TurnstileState,
+    resumed: Boolean,
+    resumeTick: Int,
     onOpenTile: (TileSpec) -> Unit,
     onOpenList: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -101,8 +104,15 @@ fun StartScreen(
     val visible = remember(tiles, appMap) {
         tiles.filter { val k = it.kind; k !is TileKind.App || appMap.containsKey(k.key) }
     }
+    // Exit edit mode if the currently selected tile was uninstalled remotely.
+    LaunchedEffect(visible) {
+        if (edit.editingId != null && visible.none { it.id == edit.editingId }) {
+            edit.editingId = null
+        }
+    }
     val packing = remember(visible, columns) { TilePacker.pack(visible, columns) }
     val packingNow by rememberUpdatedState(packing)
+    val onOpenSettingsNow by rememberUpdatedState(onOpenSettings)
     val density = LocalDensity.current
     val insets = WindowInsets.systemBars.asPaddingValues()
 
@@ -122,17 +132,17 @@ fun StartScreen(
         fun tileAtPoint(p: Offset): PlacedTile? {
             val x = p.x - sidePx; val y = p.y - topPadPx
             if (x < 0 || y < 0) return null
-            return packingNow.tileAt((x / cellPx).toInt(), (y / cellPx).toInt())
+            return packingNow.tileAt(floor(x / cellPx).toInt(), floor(y / cellPx).toInt())
         }
 
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(scroll)
-                .pointerInput(Unit) {
+                .pointerInput(cellPx, sidePx, topPadPx) {
                     detectTapGestures(
                         onTap = { if (tileAtPoint(it) == null) edit.editingId = null },
-                        onLongPress = { if (!edit.isEditing && tileAtPoint(it) == null) onOpenSettings() },
+                        onLongPress = { if (!edit.isEditing && tileAtPoint(it) == null) onOpenSettingsNow() },
                     )
                 },
         ) {
@@ -155,7 +165,7 @@ fun StartScreen(
                                 if (edit.isEditing) edit.editingId = spec.id else onOpenTile(spec)
                             },
                             onDragMove = { id, center ->
-                                val target = packingNow.tileAt((center.x / cellPx).toInt(), (center.y / cellPx).toInt())
+                                val target = packingNow.tileAt(floor(center.x / cellPx).toInt(), floor(center.y / cellPx).toInt())
                                 if (target != null && target.spec.id != id && target.spec.id != hover[0]) {
                                     hover[0] = target.spec.id
                                     vm.moveTile(id, target.spec.id)
@@ -170,11 +180,12 @@ fun StartScreen(
                             TileContent(
                                 spec = spec,
                                 app = app,
-                                badge = app?.let { badges[it.packageName] } ?: 0,
-                                liveData = app?.let { liveData[it.packageName] },
+                                liveData = app?.let { liveData[BadgeRepository.appKey(it)] },
                                 showPreviews = settings.livePreviews,
                                 monochrome = settings.monochrome,
-                                live = !edit.isEditing,
+                                live = resumed && !edit.isEditing,
+                                resumed = resumed,
+                                resumeTick = resumeTick,
                             )
                         }
                     }
@@ -229,7 +240,8 @@ private fun TileHost(
         when { dragging -> 1.06f; editing && !selected -> 0.9f; else -> 1f }, label = "scale",
     )
     val dim by animateFloatAsState(if (editing && !selected) 0.55f else 1f, label = "dim")
-    val margin: Dp = if (selected && !dragging) 16.dp else 0.dp
+    // Keep the outer margin constant while selected (even during drag) so starting a drag doesn't jump 16dp.
+    val margin: Dp = if (selected) 16.dp else 0.dp
     val marginPx = with(density) { margin.toPx() }
 
     val onClickNow by rememberUpdatedState(onClick)

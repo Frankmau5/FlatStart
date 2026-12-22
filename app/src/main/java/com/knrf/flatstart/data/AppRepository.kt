@@ -50,7 +50,7 @@ class AppRepository(context: Context, private val scope: CoroutineScope) {
 
     private val lock = Any()
     private val infos = HashMap<String, LauncherActivityInfo>()
-    private val iconCache = LruCache<String, ImageBitmap>(600)
+    private val iconCache = LruCache<String, ImageBitmap>(250)
 
     private val _apps = MutableStateFlow<List<AppInfo>>(emptyList())
     val apps: StateFlow<List<AppInfo>> = _apps.asStateFlow()
@@ -58,8 +58,9 @@ class AppRepository(context: Context, private val scope: CoroutineScope) {
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
-    private val _removed = MutableSharedFlow<String>(extraBufferCapacity = 16)
-    val removedPackages: SharedFlow<String> = _removed.asSharedFlow()
+    /** Emits (packageName, userSerial) when an app is uninstalled. */
+    private val _removed = MutableSharedFlow<Pair<String, Long>>(extraBufferCapacity = 16)
+    val removedApps: SharedFlow<Pair<String, Long>> = _removed.asSharedFlow()
 
     /** Bumped when icons may have changed (app update), so composables reload them. */
     private val _iconVersion = MutableStateFlow(0)
@@ -67,7 +68,9 @@ class AppRepository(context: Context, private val scope: CoroutineScope) {
 
     private val callback = object : LauncherApps.Callback() {
         override fun onPackageRemoved(packageName: String, user: UserHandle) {
-            invalidateIcons(packageName); _removed.tryEmit(packageName); refresh()
+            invalidateIcons(packageName)
+            _removed.tryEmit(packageName to userManager.getSerialNumberForUser(user))
+            refresh()
         }
         override fun onPackageAdded(packageName: String, user: UserHandle) = refresh()
         override fun onPackageChanged(packageName: String, user: UserHandle) {
@@ -113,6 +116,10 @@ class AppRepository(context: Context, private val scope: CoroutineScope) {
             _apps.value = list
             _loaded.value = true
         }
+    }
+
+    fun clearIconCache() {
+        iconCache.evictAll()
     }
 
     private fun invalidateIcons(packageName: String) {
