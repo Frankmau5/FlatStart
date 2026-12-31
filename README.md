@@ -167,8 +167,9 @@ app/src/main/java/com/knrf/flatstart/
 
 ---
 
-## Credits
+## License & Credits
 
+- FlatStart's source code is released under the [MIT License](LICENSE).
 - Inspired by the Windows Phone 8.1 Start screen. FlatStart is a fan project and isn't affiliated with or endorsed by Microsoft.
 - [Selawik](https://github.com/microsoft/Selawik) font by Microsoft, under the SIL Open Font License ([SELAWIK-LICENSE.txt](SELAWIK-LICENSE.txt)).
 - Built with Kotlin, Jetpack Compose, DataStore, kotlinx.serialization and Coil.
